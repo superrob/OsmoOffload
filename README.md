@@ -25,6 +25,19 @@ Grab `OsmoOffload-Setup-<version>.exe` from [Releases](../../releases) and run i
 
 Prefer no installer? The bare `OsmoOffload.exe` from the same release runs standalone.
 
+### Linux
+
+Grab `OsmoOffload-<version>-x86_64.AppImage` and `linux-install.sh` from the same release, then:
+
+```
+chmod +x linux-install.sh
+./linux-install.sh OsmoOffload-<version>-x86_64.AppImage --autostart
+```
+
+This installs per-user into `~/.local/bin`, adds an app menu entry, and `--autostart` starts it on login (drop the flag to skip that; `--no-autostart` and `--uninstall` undo it). The AppImage also runs on its own without installing.
+
+Linux support is new: the camera WiFi join needs NetworkManager, and on GNOME the tray icon needs the AppIndicator extension.
+
 ## Requirements
 
 - Windows 10/11
@@ -47,6 +60,17 @@ powershell -ExecutionPolicy Bypass -File scripts\build.ps1
 ```
 
 The build script produces both the standalone exe and the Inno Setup installer (needs [Inno Setup 6](https://jrsoftware.org/isinfo.php), e.g. `winget install -e --id JRSoftware.InnoSetup`).
+
+On Linux:
+
+```
+python3.13 -m venv .venv
+.venv/bin/python -m pip install -e .[dev] pyinstaller
+.venv/bin/python -m pytest
+PYTHON=.venv/bin/python scripts/build-appimage.sh
+```
+
+This writes `dist/OsmoOffload-<version>-x86_64.AppImage` (it downloads `appimagetool` into `build/` if it is not on PATH).
 
 For protocol tinkering there are CLI scripts in `scripts/`: `probe.py` (BLE pairing + credentials), `wake_and_join.py` (AP bring-up), `list_media.py` (datalink + media list) and `offload.py` (headless transfer).
 

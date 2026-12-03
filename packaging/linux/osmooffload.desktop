@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Osmo Offload
+GenericName=Camera Offload
+Comment=Wireless media offload from DJI Osmo cameras
+Exec=OsmoOffload
+Icon=osmooffload
+Terminal=false
+Categories=Utility;Photography;AudioVideo;
+Keywords=DJI;Osmo;camera;offload;
+StartupWMClass=OsmoOffload
