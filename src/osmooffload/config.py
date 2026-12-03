@@ -1,7 +1,8 @@
 """App state persistence.
 
-For now everything lives in ./config/appstate.json next to the repo (gitignored).
-Will move to %APPDATA%/OsmoOffload when the app is packaged.
+Run from a source checkout, everything lives in ./config/appstate.json next to
+the repo (gitignored). Packaged or installed, it lives in the per-user folder:
+%APPDATA%/OsmoOffload on Windows, $XDG_CONFIG_HOME/OsmoOffload (~/.config) on Linux.
 
 The pairing `identifier` is minted once per install and NEVER rotated — the
 camera stores its approval under it (rotating forces a new approval and burns
@@ -18,11 +19,16 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from . import osutil
+
 
 def _base_dir() -> Path:
     if getattr(sys, "frozen", False):  # packaged exe: per-user app data
-        return Path(os.environ.get("APPDATA", Path.home())) / "OsmoOffload"
-    return Path(__file__).resolve().parents[2]
+        return osutil.user_data_dir()
+    repo = Path(__file__).resolve().parents[2]
+    if osutil.IS_WINDOWS or (repo / "pyproject.toml").is_file():
+        return repo  # source checkout
+    return osutil.user_data_dir()  # pip/pipx install: site-packages is not ours
 
 
 CONFIG_DIR = _base_dir() / "config"

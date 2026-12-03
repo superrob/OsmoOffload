@@ -10,7 +10,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
-from .. import config, naming
+from .. import config, naming, osutil
 from . import theme
 from .main_window import MainWindow, human_size
 
@@ -43,7 +43,7 @@ class OsmoApp:
 
         state = config.load_state()
         self.settings = {
-            "base_dir": state.get("base_dir", r"D:\DJI-Offload"),
+            "base_dir": state.get("base_dir", osutil.DEFAULT_BASE_DIR),
             "template": state.get("template", "{original}"),
             "folder_template": state.get("folder_template", naming.DEFAULT_FOLDER_TEMPLATE),
             "tray_mode": state.get("tray_mode", True),

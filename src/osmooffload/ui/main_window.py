@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import naming
+from .. import naming, osutil
 from . import theme
 from .widgets import AnimatedBar, BatteryRow, StorageBar
 
@@ -502,7 +502,7 @@ class SettingsTab(QWidget):
         root.setSpacing(12)
 
         self.base_dir = QLineEdit(
-            str(settings.get("base_dir", r"D:\DJI-Offload")).replace("/", "\\")
+            osutil.native_path(str(settings.get("base_dir", osutil.DEFAULT_BASE_DIR)))
         )
         browse = QPushButton("Browse…")
         browse.clicked.connect(self._pick_dir)
@@ -578,7 +578,9 @@ class SettingsTab(QWidget):
         lab3.setMinimumWidth(180)
         self.hook_cmd = QLineEdit(settings.get("hook_cmd", ""))
         self.hook_cmd.setPlaceholderText(
-            "optional — e.g. powershell -File ingest.ps1  (gets OSMO_DEST, OSMO_REPORT, OSMO_FILES…)"
+            "optional — e.g. "
+            + ("powershell -File ingest.ps1" if osutil.IS_WINDOWS else "~/bin/ingest.sh")
+            + "  (gets OSMO_DEST, OSMO_REPORT, OSMO_FILES…)"
         )
         h3.addWidget(lab3)
         h3.addWidget(self.hook_cmd, 1)
@@ -603,7 +605,8 @@ class SettingsTab(QWidget):
         note = QLabel(
             f"Osmo Offload v{__version__}\n"
             "WiFi adapter: system default (picker appears when several are present).\n"
-            "Bluetooth: Windows always routes through its default radio."
+            + ("Bluetooth: Windows always routes through its default radio."
+               if osutil.IS_WINDOWS else "Bluetooth: BlueZ default adapter.")
         )
         note.setObjectName("dim")
         root.addWidget(note)
@@ -616,11 +619,11 @@ class SettingsTab(QWidget):
     def _pick_dir(self) -> None:
         d = QFileDialog.getExistingDirectory(self, "Choose base folder", self.base_dir.text())
         if d:
-            self.base_dir.setText(d.replace("/", "\\"))  # Qt returns / on Windows
+            self.base_dir.setText(osutil.native_path(d))  # Qt returns / on Windows
 
     def _save(self) -> None:
         self._settings.update(
-            base_dir=self.base_dir.text().strip().replace("/", "\\"),
+            base_dir=osutil.native_path(self.base_dir.text().strip()),
             template=self.template.text().strip() or "{original}",
             folder_template=self.folder_template.text().strip().replace("\\", "/"),
             tray_mode=self.tray_mode.isChecked(),
@@ -825,7 +828,7 @@ class MainWindow(QWidget):
                 btn.setCursor(Qt.CursorShape.PointingHandCursor)
                 btn.setToolTip(open_path)
                 btn.setStyleSheet("padding: 3px 10px; font-size: 9pt;")
-                btn.clicked.connect(lambda _=False, p=open_path: os.startfile(p))
+                btn.clicked.connect(lambda _=False, p=open_path: osutil.open_path(p))
                 t.setCellWidget(r, 6, btn)
             else:
                 t.setItem(r, 6, QTableWidgetItem("—"))

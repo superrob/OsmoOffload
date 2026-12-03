@@ -11,6 +11,8 @@ from __future__ import annotations
 import ctypes
 import hashlib
 import logging
+import os
+import sys
 import re
 import time
 from dataclasses import dataclass, field
@@ -48,12 +50,107 @@ class UsbVolume:
         return sum(f.size for f in self.files)
 
 
+IS_WINDOWS = sys.platform == "win32"
+
+# Linux: filesystems a camera card can carry, and where desktops automount.
+CARD_FSTYPES = {"vfat", "exfat", "msdos", "fuseblk", "ntfs", "ntfs3"}
+AUTOMOUNT_PREFIXES = ("/media/", "/run/media/", "/mnt/")
+
+
 def _volume_label(root: str) -> str:
-    buf = ctypes.create_unicode_buffer(261)
-    ctypes.windll.kernel32.GetVolumeInformationW(
-        ctypes.c_wchar_p(root), buf, 261, None, None, None, None, 0
-    )
-    return buf.value or root.rstrip(":\\/")
+    if IS_WINDOWS:
+        buf = ctypes.create_unicode_buffer(261)
+        ctypes.windll.kernel32.GetVolumeInformationW(
+            ctypes.c_wchar_p(root), buf, 261, None, None, None, None, 0
+        )
+        return buf.value or root.rstrip(":\\/")
+    for dev, mnt, _fs in _linux_mounts():
+        if mnt == root.rstrip("/") or (mnt == "/" and root == "/"):
+            label = _linux_label(dev)
+            if label:
+                return label
+    return Path(root).name or root
+
+
+def _unescape_mount(s: str) -> str:
+    """/proc/mounts writes space, tab, newline and backslash as octal (\\040)."""
+    out, i = [], 0
+    while i < len(s):
+        if s[i] == "\\" and i + 3 < len(s) and s[i + 1:i + 4].isdigit():
+            out.append(chr(int(s[i + 1:i + 4], 8)))
+            i += 4
+        else:
+            out.append(s[i])
+            i += 1
+    return "".join(out)
+
+
+def _linux_mounts(mounts_file: str = "/proc/self/mounts") -> list[tuple[str, str, str]]:
+    """(device, mount point, fs type) for every mounted filesystem."""
+    out = []
+    try:
+        with open(mounts_file, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                parts = line.split()
+                if len(parts) >= 3:
+                    out.append((_unescape_mount(parts[0]), _unescape_mount(parts[1]), parts[2]))
+    except OSError:
+        pass
+    return out
+
+
+def _unescape_udev(name: str) -> str:
+    """udev writes unsafe bytes in /dev/disk/by-label names as \\xNN."""
+    raw = re.sub(rb"\\x([0-9a-fA-F]{2})", lambda m: bytes([int(m[1], 16)]),
+                 os.fsencode(name))
+    return raw.decode("utf-8", "replace")
+
+
+def _linux_label(dev: str) -> str:
+    """Filesystem label of a block device, from udev's /dev/disk/by-label."""
+    by_label = Path("/dev/disk/by-label")
+    try:
+        real = os.path.realpath(dev)
+        for link in by_label.iterdir():
+            if os.path.realpath(link) == real:
+                return _unescape_udev(link.name)
+    except OSError:
+        pass
+    return ""
+
+
+def _linux_is_removable(dev: str) -> bool:
+    """True for USB or removable block devices (and their partitions)."""
+    if not dev.startswith("/dev/"):
+        return False
+    name = os.path.basename(os.path.realpath(dev))
+    sys_dev = Path("/sys/class/block") / name
+    try:
+        real = os.path.realpath(sys_dev)
+    except OSError:
+        return False
+    if "/usb" in real:
+        return True
+    disk = Path(real)
+    if (disk / "partition").exists():
+        disk = disk.parent
+    try:
+        return (disk / "removable").read_text().strip() == "1"
+    except OSError:
+        return False
+
+
+def _linux_candidate_roots(mounts_file: str = "/proc/self/mounts") -> list[str]:
+    """Mount points that could be a camera card: a FAT/exFAT/NTFS filesystem
+    that is automounted under /media, /run/media or /mnt, or sits on a USB or
+    removable disk. looks_like_dji() still decides."""
+    roots: list[str] = []
+    for dev, mnt, fs in _linux_mounts(mounts_file):
+        if fs not in CARD_FSTYPES or mnt in roots:
+            continue
+        if mnt.startswith(AUTOMOUNT_PREFIXES) or _linux_is_removable(dev):
+            roots.append(mnt)
+    return roots
 
 
 def looks_like_dji(root: Path) -> bool:
@@ -103,15 +200,23 @@ def enumerate_volume(root: Path) -> UsbVolume:
     return vol
 
 
-def find_dji_volumes() -> list[UsbVolume]:
-    out: list[UsbVolume] = []
+def _removable_roots() -> list[str]:
+    if not IS_WINDOWS:
+        return _linux_candidate_roots()
+    roots = []
     mask = ctypes.windll.kernel32.GetLogicalDrives()
     for i in range(26):
         if not mask & (1 << i):
             continue
         root_s = f"{chr(65 + i)}:\\"
-        if ctypes.windll.kernel32.GetDriveTypeW(ctypes.c_wchar_p(root_s)) != DRIVE_REMOVABLE:
-            continue
+        if ctypes.windll.kernel32.GetDriveTypeW(ctypes.c_wchar_p(root_s)) == DRIVE_REMOVABLE:
+            roots.append(root_s)
+    return roots
+
+
+def find_dji_volumes() -> list[UsbVolume]:
+    out: list[UsbVolume] = []
+    for root_s in _removable_roots():
         root = Path(root_s)
         try:
             if looks_like_dji(root):

@@ -13,7 +13,6 @@ log and a formatted HTML report with the log folded in.
 from __future__ import annotations
 
 import asyncio
-import ctypes
 import logging
 import threading
 import time
@@ -21,7 +20,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, Signal
 
-from .. import config, naming
+from .. import config, naming, osutil
 from ..camera.session import CameraDatalink, datalink_configs
 from ..core import connect as conn
 from ..core.offload import OffloadConfig, Offloader, SessionProgress
@@ -32,20 +31,9 @@ from ..net.wifi import rejoin_sync as wifi_rejoin
 
 log = logging.getLogger("osmo.ui")
 
-ES_CONTINUOUS = 0x80000000
-ES_SYSTEM_REQUIRED = 0x00000001
-
 WARM_HOLD_S = 120.0  # keep the camera connection alive after an action
 WARM_ESTIMATE_S = 8.0
 DEFAULT_CONNECT_ESTIMATE_S = 40.0
-
-
-def _keep_awake(on: bool) -> None:
-    try:
-        flags = ES_CONTINUOUS | (ES_SYSTEM_REQUIRED if on else 0)
-        ctypes.windll.kernel32.SetThreadExecutionState(flags)
-    except Exception:
-        pass
 
 
 class CameraController(QObject):
@@ -136,7 +124,7 @@ class CameraController(QObject):
                 self._job = None
                 self._busy = False
                 self._last_session_end = time.monotonic()
-                _keep_awake(False)
+                osutil.keep_awake(False)
                 root.removeHandler(handler)
                 handler.close()
 
@@ -393,7 +381,7 @@ class CameraController(QObject):
         if self.settings.get("kinds_photo", True):
             kinds.append("photo")
         return OffloadConfig(
-            base_dir=Path(self.settings.get("base_dir", r"D:\DJI-Offload")),
+            base_dir=Path(self.settings.get("base_dir", osutil.DEFAULT_BASE_DIR)),
             camera_folder=cam_folder,
             template=self.settings.get("template", "{original}"),
             folder_template=self.settings.get("folder_template", naming.DEFAULT_FOLDER_TEMPLATE),
@@ -440,7 +428,7 @@ class CameraController(QObject):
         if action in ("transfer", "usb") and rep.files:
             if self.settings.get("open_folder", False):
                 try:
-                    os.startfile(str(Path(rep.files[0].dest_path).parent))
+                    osutil.open_path(Path(rep.files[0].dest_path).parent)
                 except Exception as e:
                     log.warning("open folder failed: %s", e)
             hook = (self.settings.get("hook_cmd") or "").strip()
@@ -455,8 +443,7 @@ class CameraController(QObject):
                     "OSMO_FILES": os.pathsep.join(f.dest_path for f in rep.files),
                 }
                 try:
-                    subprocess.Popen(hook, shell=True, env=env,
-                                     creationflags=subprocess.CREATE_NO_WINDOW)
+                    subprocess.Popen(hook, shell=True, env=env, **osutil.no_window())
                     summary["hook_launched"] = True
                 except Exception as e:
                     log.warning("hook failed to launch: %s", e)
@@ -605,7 +592,7 @@ class CameraController(QObject):
             if dl is not None:
                 dl.start_keepalive()  # holds playback/AP through the HTTP phase
             if self.settings.get("keep_awake", True):
-                _keep_awake(True)
+                osutil.keep_awake(True)
             t0 = time.monotonic()
             last_emit = [0.0]
 
@@ -661,7 +648,7 @@ class CameraController(QObject):
             await self._drop_warm_link(link, dl)
             raise
         finally:
-            _keep_awake(False)
+            osutil.keep_awake(False)
 
     async def _drop_warm_link(self, link, dl=None) -> None:
         self._warm = None
@@ -737,7 +724,7 @@ class CameraController(QObject):
             await self._drop_warm_link(link)
             raise
         finally:
-            _keep_awake(False)
+            osutil.keep_awake(False)
 
     def _active_cam(self) -> dict:
         cams = config.load_state().get("cameras", {})
@@ -1065,7 +1052,7 @@ class CameraController(QObject):
 
         self.state_changed.emit("transferring", f"USB ingest from {len(vols)} volume(s)…")
         if self.settings.get("keep_awake", True):
-            _keep_awake(True)
+            osutil.keep_awake(True)
         try:
             t0 = time.monotonic()
             result = await asyncio.to_thread(blocking)
@@ -1097,7 +1084,7 @@ class CameraController(QObject):
                 if result.total_files else "USB: nothing new on the camera volumes",
             )
         finally:
-            _keep_awake(False)
+            osutil.keep_awake(False)
 
     # -- blocking helpers ----------------------------------------------------
 
