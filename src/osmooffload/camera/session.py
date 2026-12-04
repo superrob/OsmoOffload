@@ -52,10 +52,21 @@ def _stores_complete(raw: bytes, expect_sd: bool) -> bool:
     return total > 0
 
 
-def list_cmd(ctr: int, cursor: int) -> bytes:
+def list_cmd(ctr: int, cursor: int, count: int | None = None) -> bytes:
+    """0x00/0x26 list query. ``cursor`` is the 1-based start index (or
+    NEWEST_SENTINEL); ``count`` is the page size, 45 unless given."""
     p = bytearray(LIST_BASE)
     p[4] = ctr
     struct.pack_into("<I", p, 10, cursor & 0xFFFFFFFF)
+    if count is not None:
+        struct.pack_into("<H", p, 14, count & 0xFFFF)
+    return bytes(p)
+
+
+def list_close_cmd(ctr: int) -> bytes:
+    """Ends a list transfer (the same 0x4a04 frame as LIST_TRIGGER, for ``ctr``)."""
+    p = bytearray(LIST_TRIGGER)
+    p[4] = ctr
     return bytes(p)
 
 
@@ -94,6 +105,15 @@ UDP_10004_ONLY_MODELS = {0x15}
 # while a Pocket 3's only store is a microSD. These report the 22 B 0x02/0xdc
 # frame with stores=1, which carries one block and no internal block at all.
 SINGLE_STORE_INTERNAL_MODELS = {0x19}
+
+# Bodies that list their one store (a microSD) a page at a time with plain
+# 0x00/0x26 queries: [start index (1-based), page size] and a 0x4a04 close
+# after each page. The newest-page sequence below breaks them: the trigger
+# sent 0.25 s after the first query cancels it before its data arrives, and
+# the NEWEST_SENTINEL cursor is never answered, so the list came back empty.
+# Without the close, the next query is silently dropped.
+# Hardware-verified on an Osmo Pocket 3 (0x20).
+PAGED_LIST_MODELS = {0x20}
 
 
 def datalink_configs(model_id: int | None) -> list[tuple[int, bool]]:
@@ -410,7 +430,11 @@ class CameraDatalink:
         """The 3-command newest-page sequence. Returns (records, raw_blob).
 
         Ends as soon as every store slice that answered holds as many records
-        as its header announces; otherwise once the count stops changing."""
+        as its header announces; otherwise once the count stops changing.
+        Bodies in PAGED_LIST_MODELS are listed page by page instead (the whole
+        store, not just the newest page)."""
+        if self.model_id in PAGED_LIST_MODELS:
+            return self.query_all_pages()
         with self._io_lock:
             blob = bytearray()
             t0 = time.monotonic()
@@ -453,6 +477,111 @@ class CameraDatalink:
                     break
             raw = bytes(blob)
             return self._collect_stores(raw), raw
+
+    # -- paged list (PAGED_LIST_MODELS) -------------------------------------
+
+    LIST_PAGE_SIZE = 45  # what LIST_BASE asks for; 100 works too, 200 is refused
+    LIST_PAGE_ATTEMPTS = 3
+    LIST_PAGE_IDLE_S = 1.5  # no new data for this long: chunks were lost
+    LIST_PAGE_MAX_S = 8.0
+    LIST_MAX_PAGES = 400  # 18 000 files: a runaway guard, not a real limit
+
+    def _next_ctr(self) -> int:
+        # A fresh counter per query keeps a late chunk of an earlier query
+        # out of this one. 0 and the two newest-page counters are skipped.
+        self._list_ctr = getattr(self, "_list_ctr", 2) % 250 + 1
+        if self._list_ctr <= INTERNAL_QUERY_CTR:
+            self._list_ctr = INTERNAL_QUERY_CTR + 1
+        return self._list_ctr
+
+    def _list_page(self, start: int, count: int) -> tuple[list[mf.MediaRecord], int, bool, bytes]:
+        """One page query. Returns (records, header_count, complete, raw).
+        ``complete`` means every chunk arrived and the page holds as many
+        records as its header says (0 for a page past the end)."""
+        ctr = self._next_ctr()
+        blob = bytearray()
+
+        def pump(duration: float) -> int:
+            got = self.tx.recv_all(duration)
+            for r in got:
+                blob.extend(r)
+            self._parse_status(got)
+            self.tx.send_ack()
+            return sum(len(r) for r in got)
+
+        self.tx.send_duml(0x00, 0x26, list_cmd(ctr, start, count),
+                          receiver_type=0x01, receiver_id=0)
+        t0 = last_data = time.monotonic()
+        last_beat = 0.0
+        seen_bytes = 0
+        buf, contiguous = b"", False
+        while (now := time.monotonic()) - t0 < self.LIST_PAGE_MAX_S:
+            if now - last_beat >= 0.8:
+                self.presence_beat()
+                last_beat = now
+            pump(self.LIST_SLICE_S)
+            buf, contiguous = mf.reassemble_indexed(bytes(blob), ctr)
+            if len(buf) != seen_bytes:
+                seen_bytes = len(buf)
+                last_data = now
+            if buf and contiguous and len(mf.decode(buf)) >= mf.header_count(buf):
+                break
+            if now - t0 >= self.LIST_UNANSWERED_S and not mf.list_answered(bytes(blob)):
+                break
+            if buf and now - last_data >= self.LIST_PAGE_IDLE_S:
+                break  # stalled with chunks missing
+            if not buf and now - t0 >= self.LIST_UNANSWERED_S:
+                break  # answered, but no records: past the end (or empty)
+        # close the transfer, or the camera drops the next query
+        self.tx.send_duml(0x00, 0x26, list_close_cmd(ctr), receiver_type=0x01, receiver_id=0)
+        pump(0.3)
+        records = mf.decode(buf) if buf else []
+        header = mf.header_count(buf)
+        complete = (not buf and mf.list_answered(bytes(blob))) or (
+            bool(buf) and contiguous and len(records) >= header
+        )
+        return records, header, complete, bytes(blob)
+
+    def query_all_pages(self) -> tuple[list[mf.MediaRecord], bytes]:
+        """List the whole store a page at a time. Returns (records, raw_blob).
+        A page that lost chunks is asked for again; if it never completes, the
+        best attempt is kept so a flaky link still shows most files."""
+        with self._io_lock:
+            t0 = time.monotonic()
+            raw = bytearray()
+            out: dict[str, mf.MediaRecord] = {}
+            start = 1
+            count = self.LIST_PAGE_SIZE
+            for _page in range(self.LIST_MAX_PAGES):
+                best: list[mf.MediaRecord] = []
+                header = 0
+                for attempt in range(1, self.LIST_PAGE_ATTEMPTS + 1):
+                    records, header, complete, blob = self._list_page(start, count)
+                    raw += blob
+                    if len(records) > len(best):
+                        best = records
+                    if complete:
+                        break
+                    if not mf.list_answered(blob):
+                        log.warning("list page @%d unanswered", start)
+                        break
+                    log.info("list page @%d incomplete (%d/%d records, attempt %d)",
+                             start, len(records), header, attempt)
+                before = len(out)
+                for r in best:
+                    r.storage = 0  # the one store on these bodies is the card
+                    out.setdefault(r.media_path, r)
+                log.info("list: %d files (page @%d: %d, %.1fs)",
+                         len(out), start, len(best), time.monotonic() - t0)
+                # The start index counts in a space where one file can take
+                # several slots, so a page of `count` files reaches past
+                # start + count and the next page overlaps it (no gaps). A
+                # page shorter than asked ran into the end of the list.
+                if not best or header < count or len(out) == before:
+                    break
+                start += count
+            log.info("list complete: %d files in %.1fs", len(out), time.monotonic() - t0)
+            return list(out.values()), bytes(raw)
 
     def _collect_stores(self, raw: bytes) -> list[mf.MediaRecord]:
         def slice_of(ctr: int) -> list[mf.MediaRecord]:

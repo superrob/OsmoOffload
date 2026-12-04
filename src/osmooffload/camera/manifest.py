@@ -85,6 +85,24 @@ def reassemble(raw: bytes, request_ctr: int | None = None) -> bytes:
     return bytes(out)
 
 
+def reassemble_indexed(raw: bytes, request_ctr: int) -> tuple[bytes, bool]:
+    """Like ``reassemble`` for one query, but ordered by the chunk index in the
+    sub-header (u32-LE at byte 6) with duplicates dropped. Returns the buffer
+    and whether chunks 0..last all arrived (no gap from a lost datagram)."""
+    chunks: dict[int, bytes] = {}
+    for cmd_set, cmd_id, pl in iter_frames(raw):
+        if cmd_set != 0x00 or cmd_id != 0x27:
+            continue
+        if len(pl) <= 10 or pl[0] != 0x4A or pl[1] != 0x01 or pl[4] != request_ctr:
+            continue
+        chunks.setdefault(struct.unpack_from("<I", pl, 6)[0], pl[10:])
+    if not chunks:
+        return b"", False
+    order = sorted(chunks)
+    contiguous = order == list(range(len(order)))
+    return b"".join(chunks[k] for k in order), contiguous
+
+
 def _read_path(buf: bytes, i: int, sub: int, prefix: bytes) -> tuple[bytes, int] | None:
     """Path TLV: 1a [total] 00 00 00 <sub> <ascii>, ascii = total-6 bytes."""
     if i + 6 > len(buf) or buf[i] != 0x1A:
