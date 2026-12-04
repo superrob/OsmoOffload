@@ -1,0 +1,92 @@
+# Maintainer: superrob <https://github.com/superrob>
+#
+# Builds Osmo Offload from the dev branch into a private Python virtualenv in
+# /usr/lib/osmooffload. Qt comes from the system pyside6 package, bleak (and its
+# dbus-fast dependency) is installed into the venv from PyPI during build().
+#
+# The venv is tied to the Python minor version it was built with: rebuild this
+# package after Python upgrades (the launcher says so if you forget).
+
+pkgname=osmooffload-git
+_pkgname=osmooffload
+pkgver=1.2.0.r3.gfc5905b
+pkgrel=1
+pkgdesc="Wireless media offload from DJI Osmo cameras, no phone, cable or DJI account needed"
+arch=('x86_64' 'aarch64')
+url="https://github.com/superrob/OsmoOffload"
+license=('MIT')
+depends=(
+    'python'          # the venv runs on the system interpreter
+    'pyside6'         # Qt GUI, shared with the system instead of a 600 MB wheel
+    'networkmanager'  # nmcli joins the camera's WiFi
+    'bluez'           # BLE wake-up and pairing (bleak talks to bluetoothd)
+    'dbus'
+    'hicolor-icon-theme'
+)
+optdepends=(
+    'bluez-utils: bluetoothctl, lets the app switch Bluetooth on for you'
+    'xdg-utils: open the offload folder from the app'
+    'libnotify: desktop notice if the package needs a rebuild after a Python upgrade'
+)
+makedepends=('git')
+provides=("$_pkgname")
+conflicts=("$_pkgname")
+options=('!debug')
+install=osmooffload.install
+source=("$_pkgname::git+https://github.com/superrob/OsmoOffload.git#branch=dev")
+sha256sums=('SKIP')
+
+_venv=/usr/lib/$_pkgname
+
+pkgver() {
+    cd "$_pkgname"
+    git describe --long --tags --abbrev=7 | sed 's/^v//;s/\([^-]*-g\)/r\1/;s/-/./g'
+}
+
+build() {
+    cd "$_pkgname"
+    # wheel of the app itself, so the venv holds no reference to $srcdir
+    rm -rf dist
+    python -m venv --system-site-packages build-venv
+    build-venv/bin/python -m pip install --quiet --disable-pip-version-check setuptools wheel
+    build-venv/bin/python -m pip wheel --quiet --no-deps --no-build-isolation -w dist .
+}
+
+check() {
+    cd "$_pkgname"
+    build-venv/bin/python -m pip install --quiet --disable-pip-version-check pytest "bleak>=3.0"
+    QT_QPA_PLATFORM=offscreen build-venv/bin/python -m pytest -q
+}
+
+package() {
+    cd "$_pkgname"
+    local venv="$pkgdir$_venv"
+
+    # --system-site-packages: PySide6 comes from the pyside6 package
+    python -m venv --system-site-packages "$venv"
+    "$venv/bin/python" -m pip install --quiet --disable-pip-version-check \
+        --no-compile --no-warn-script-location "bleak>=3.0"
+    "$venv/bin/python" -m pip install --quiet --disable-pip-version-check \
+        --no-compile --no-warn-script-location --no-deps dist/*.whl
+
+    # the venv is not meant to be changed after install: drop pip and its scripts
+    "$venv/bin/python" -m pip uninstall --quiet --yes pip
+    rm -f "$venv"/bin/{activate,activate.csh,activate.fish,Activate.ps1,pip,pip3,pip3.*}
+    rm -f "$venv/.gitignore"
+    find "$venv" -name direct_url.json -delete
+
+    # scripts and pyvenv.cfg still point into $pkgdir
+    sed -i "s|$pkgdir||g" "$venv/pyvenv.cfg"
+    grep -rlI "$pkgdir" "$venv/bin" | xargs -r sed -i "s|$pkgdir||g"
+
+    # byte-compile with the final paths baked in
+    python -m compileall -q -j0 -s "$pkgdir" -p / "$venv/lib"
+
+    install -Dm755 packaging/linux/osmooffload-launcher.sh "$pkgdir/usr/bin/$_pkgname"
+    install -Dm644 packaging/linux/osmooffload.desktop \
+        "$pkgdir/usr/share/applications/$_pkgname.desktop"
+    sed -i "s|^Exec=.*|Exec=$_pkgname|" "$pkgdir/usr/share/applications/$_pkgname.desktop"
+    install -Dm644 assets/icon.png "$pkgdir/usr/share/icons/hicolor/64x64/apps/$_pkgname.png"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+}

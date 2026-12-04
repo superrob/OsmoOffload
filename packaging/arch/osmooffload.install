@@ -1,0 +1,15 @@
+post_install() {
+    cat <<'MSG'
+==> Osmo Offload is in your app menu, or run: osmooffload
+==> To start it on login:
+      mkdir -p ~/.config/autostart
+      cp /usr/share/applications/osmooffload.desktop ~/.config/autostart/
+==> Settings live in ~/.config/OsmoOffload. The NetworkManager and BlueZ
+    services must be running (systemctl enable --now NetworkManager bluetooth).
+==> Rebuild this package after Python minor upgrades (e.g. 3.13 -> 3.14).
+MSG
+}
+
+post_upgrade() {
+    :
+}

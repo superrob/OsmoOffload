@@ -36,6 +36,16 @@ chmod +x linux-install.sh
 
 This installs per-user into `~/.local/bin`, adds an app menu entry, and `--autostart` starts it on login (drop the flag to skip that; `--no-autostart` and `--uninstall` undo it). The AppImage also runs on its own without installing.
 
+On Arch Linux and derivatives (CachyOS, EndeavourOS, Manjaro) you can build a native package instead. It is much smaller than the AppImage because it uses the system's Python and Qt (`pyside6`), with the app and `bleak` in a private venv under `/usr/lib/osmooffload`:
+
+```
+git clone https://github.com/superrob/OsmoOffload.git
+cd OsmoOffload/packaging/arch
+makepkg -si
+```
+
+That builds the `osmooffload-git` package from the `dev` branch and installs the `osmooffload` command, an app menu entry and an icon. To start it on login, copy `/usr/share/applications/osmooffload.desktop` into `~/.config/autostart/`. Rebuild the package after a Python minor upgrade (for example 3.13 to 3.14); the launcher tells you when that is needed.
+
 Linux support is new: the camera WiFi join needs NetworkManager, and on GNOME the tray icon needs the AppIndicator extension.
 
 ## Requirements

@@ -1,12 +1,15 @@
 [project]
 name = "osmo-offload"
-version = "1.1.0"
+dynamic = ["version"]
 description = "Wireless media offload from DJI Osmo cameras to Windows — no phone, no cable, no DJI account"
 requires-python = ">=3.13"
 dependencies = [
     "bleak>=3.0",
     "PySide6>=6.6",
 ]
+
+[project.gui-scripts]
+osmooffload = "osmooffload.__main__:main"
 
 [project.optional-dependencies]
 dev = ["pytest"]
@@ -21,3 +24,6 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.dynamic]
+version = {attr = "osmooffload.__version__"}

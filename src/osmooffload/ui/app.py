@@ -40,6 +40,7 @@ class OsmoApp:
         self.qt.setQuitOnLastWindowClosed(False)
         self.qt.setStyleSheet(theme.QSS)
         self.qt.setApplicationName("Osmo Offload")
+        self.qt.setDesktopFileName("osmooffload")  # Wayland app id = our .desktop file
 
         state = config.load_state()
         self.settings = {

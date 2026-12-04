@@ -76,6 +76,44 @@ jobs:
             dist/OsmoOffload-*.AppImage
             scripts/linux-install.sh
 
+  arch:
+    # builds the AUR package (packaging/arch) from this commit and checks it with namcap
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - name: Tools
+        run: |
+          pacman -Syu --noconfirm --needed git namcap python pyside6 networkmanager bluez \
+            dbus hicolor-icon-theme
+          useradd -m builder
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # pkgver() needs the tags
+
+      - name: Build package from this commit
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git branch -f ci-build HEAD
+          cp -a "$GITHUB_WORKSPACE" /home/builder/repo
+          cp -r packaging/arch /home/builder/pkg
+          cd /home/builder/pkg
+          sed -i 's|^source=.*|source=("$_pkgname::git+file:///home/builder/repo#branch=ci-build")|' PKGBUILD
+          chown -R builder: /home/builder
+          su builder -c "makepkg --noconfirm"
+
+      - name: namcap
+        run: |
+          cd /home/builder/pkg
+          namcap PKGBUILD
+          namcap ./*.pkg.tar.zst
+
+      - name: Install and smoke test
+        run: |
+          pacman -U --noconfirm /home/builder/pkg/*.pkg.tar.zst
+          QT_QPA_PLATFORM=offscreen timeout 120 osmooffload --mock --screenshot /tmp/shot.png
+          test -s /tmp/shot.png
+
   release:
     if: startsWith(github.ref, 'refs/tags/')
     needs: [windows, linux]
