@@ -34,6 +34,29 @@ class ApprovalDeclined(Exception):
     pass
 
 
+CRED_NOT_READY_S = 10.0  # how long a bare status reply is retried
+
+
+async def _read_string(link: BleLink, build, what: str, budget: float = CRED_NOT_READY_S) -> str:
+    """Request a packed-string credential, retrying while the camera answers
+    with a bare one-byte status instead. A Pocket 3 answered GetWifiSsid with
+    `e4` a fraction of a second after a fresh pairing approval, before its
+    WiFi side was ready; the same read worked a few seconds later."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + budget
+    while True:
+        reply = await link.request_retry(build, timeout=3.0)
+        if len(reply.payload) >= 2:
+            return cmd.parse_packed_string_reply(reply.payload)[1]
+        if loop.time() >= deadline:
+            raise ConnectionError(
+                f"The camera would not hand over its WiFi {what} "
+                f"(status {reply.payload.hex() or 'empty'}). Try connecting again."
+            )
+        log.info("%s not ready yet (status %s), retrying", what, reply.payload.hex() or "empty")
+        await asyncio.sleep(0.7)
+
+
 async def pair_and_get_credentials(
     link: BleLink,
     identifier: str,
@@ -93,13 +116,11 @@ async def pair_and_get_credentials(
 
     # 6. credentials
     await asyncio.sleep(0.1)
-    ssid_reply = await link.request_retry(cmd.get_wifi_ssid, timeout=3.0)
-    _, ssid = cmd.parse_packed_string_reply(ssid_reply.payload)
+    ssid = await _read_string(link, cmd.get_wifi_ssid, "SSID")
     log.info("SSID: %s", ssid)
 
     await asyncio.sleep(0.1)
-    pass_reply = await link.request_retry(cmd.get_wifi_password, timeout=3.0)
-    _, password = cmd.parse_packed_string_reply(pass_reply.payload)
+    password = await _read_string(link, cmd.get_wifi_password, "password")
     log.info("password: (len %d)", len(password))
 
     mac = None
