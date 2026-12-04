@@ -9,7 +9,7 @@
 
 pkgname=osmooffload-git
 _pkgname=osmooffload
-pkgver=1.2.0.r3.gfc5905b
+pkgver=1.2.0.r7.g24974f4
 pkgrel=1
 pkgdesc="Wireless media offload from DJI Osmo cameras, no phone, cable or DJI account needed"
 arch=('x86_64' 'aarch64')
@@ -85,7 +85,7 @@ package() {
 
     # scripts and pyvenv.cfg still point into $pkgdir
     sed -i "s|$pkgdir||g" "$venv/pyvenv.cfg"
-    grep -rlI "$pkgdir" "$venv/bin" | xargs -r sed -i "s|$pkgdir||g"
+    grep -rlIZ "$pkgdir" "$venv/bin" | xargs -0r sed -i "s|$pkgdir||g"
 
     # byte-compile with the final paths baked in
     python -m compileall -q -j0 -s "$pkgdir" -p / "$venv/lib"
