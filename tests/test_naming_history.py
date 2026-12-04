@@ -119,6 +119,6 @@ def test_media_url_quoting():
 def test_folder_layout():
     p = naming.parse_name("DJI_20260727143000_0012_D.MP4")
     assert naming.folder_parts("{year}/{month}-{day}", p, "cam", "x") == ["2026", "07-27"]
-    assert naming.folder_parts("{camera}\{date}/{kind}", p, "cam", "x") == ["cam", "2026-07-27", "video"]
+    assert naming.folder_parts(r"{camera}\{date}/{kind}", p, "cam", "x") == ["cam", "2026-07-27", "video"]
     assert naming.folder_parts("", p, "cam", "x") == []
     assert naming.folder_parts("../{year}", p, "cam", "x") == ["2026"]
