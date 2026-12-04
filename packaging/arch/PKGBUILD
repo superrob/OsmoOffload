@@ -62,8 +62,9 @@ package() {
     cd "$_pkgname"
     local venv="$pkgdir$_venv"
 
-    # --system-site-packages: PySide6 comes from the pyside6 package
-    python -m venv --system-site-packages "$venv"
+    # --system-site-packages: PySide6 comes from the pyside6 package.
+    # Full path: with /usr/sbin first on PATH, bin/python would link there.
+    /usr/bin/python -m venv --system-site-packages "$venv"
     "$venv/bin/python" -m pip install --quiet --disable-pip-version-check \
         --no-compile --no-warn-script-location "bleak>=3.0"
     "$venv/bin/python" -m pip install --quiet --disable-pip-version-check \
@@ -73,6 +74,8 @@ package() {
     "$venv/bin/python" -m pip uninstall --quiet --yes pip
     rm -f "$venv"/bin/{activate,activate.csh,activate.fish,Activate.ps1,pip,pip3,pip3.*}
     rm -f "$venv/.gitignore"
+    find "$venv/bin" -name '*thon' ! -name 'python*' -delete  # the "pi-thon" link of 3.14 venvs
+    rmdir --ignore-fail-on-non-empty "$venv/include"/* "$venv/include" 2>/dev/null || true
     find "$venv" -name direct_url.json -delete
 
     # scripts and pyvenv.cfg still point into $pkgdir
