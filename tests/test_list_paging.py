@@ -112,3 +112,13 @@ def test_other_models_keep_newest_page_path():
     assert 0x20 in sess.PAGED_LIST_MODELS
     for model in (None, 0x15, 0x19):
         assert model not in sess.PAGED_LIST_MODELS
+
+
+def test_large_size_from_u64_field():
+    # tail of a Pocket 3 record for a 4 667 225 670 B clip (u32 slot reads 0)
+    tail = bytes.fromhex("8a01b30200 00b34200001201001446363016010000001300")
+    assert mf._large_size(tail, 0, len(tail)) == 4667225670
+    # an under-4 GiB value in that slot is not trusted
+    small = bytes.fromhex("1201001400000010000000001300")
+    assert mf._large_size(small, 0, len(small)) is None
+    assert mf._large_size(b"\x12\x01\x00\x13\x00", 0, 5) is None

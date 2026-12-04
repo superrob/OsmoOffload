@@ -118,6 +118,23 @@ def _read_path(buf: bytes, i: int, sub: int, prefix: bytes) -> tuple[bytes, int]
     return value, i + 6 + slen
 
 
+_LARGE_SIZE_PREFIX = b"\x12\x01\x00\x14"
+
+
+def _large_size(buf: bytes, lo: int, hi: int) -> int | None:
+    """Size of a file of 4 GiB or more. Its u32 size slot reads 0; a Pocket 3
+    then writes `12 01 00 14 <size:u64-LE> 13` after the media path instead
+    (ground-truthed: a 4 667 225 670 B clip, matching its HTTP HEAD size)."""
+    j = buf.find(_LARGE_SIZE_PREFIX, lo, hi)
+    if j < 0:
+        return None
+    k = j + len(_LARGE_SIZE_PREFIX)
+    if k + 9 > len(buf) or buf[k + 8] != 0x13:
+        return None
+    size = struct.unpack_from("<Q", buf, k)[0]
+    return size if size >= 1 << 32 else None
+
+
 def decode(buf: bytes) -> list[MediaRecord]:
     """Decode the reassembled manifest into media records, anchored on each
     DCIM media-path field, scoping every other field to that record's window."""
@@ -198,6 +215,9 @@ def decode(buf: bytes) -> list[MediaRecord]:
             if q >= 14 and buf[q] == 0x19 and buf[q + 1] == 0x06:
                 handle = struct.unpack_from("<I", buf, q - 10)[0]
                 size = struct.unpack_from("<I", buf, q - 14)[0]
+
+        if size == 0:
+            size = _large_size(buf, end, hi) or 0
 
         name = f"{base}.{ext}" if ext else base
         files.append(
