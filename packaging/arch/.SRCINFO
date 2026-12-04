@@ -1,3 +1,4 @@
+    Aborting...
 pkgbase = osmooffload-git
 	pkgdesc = Wireless media offload from DJI Osmo cameras, no phone, cable or DJI account needed
 	pkgver = 1.2.0.r3.gfc5905b
@@ -20,7 +21,9 @@ pkgbase = osmooffload-git
 	provides = osmooffload
 	conflicts = osmooffload
 	options = !debug
-	source = osmooffload::git+https://github.com/superrob/OsmoOffload.git#branch=dev
+	source = osmooffload::git+https://github.com/superrob/OsmoOffload.git#branch=claude/project-thread-iphg1b
+	source = osmooffload.sh
 	sha256sums = SKIP
+	sha256sums = d6f98fb77bee2abbc9226de226171b63e18782cec5be8e3ee235a2f6258a903a
 
 pkgname = osmooffload-git

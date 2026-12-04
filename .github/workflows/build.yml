@@ -98,7 +98,8 @@ jobs:
           cp -a "$GITHUB_WORKSPACE" /home/builder/repo
           cp -r packaging/arch /home/builder/pkg
           cd /home/builder/pkg
-          sed -i 's|^source=.*|source=("$_pkgname::git+file:///home/builder/repo#branch=ci-build")|' PKGBUILD
+          sed -i 's|git+https://github.com/superrob/OsmoOffload.git#branch=$_branch|git+file:///home/builder/repo#branch=ci-build|' PKGBUILD
+          grep -q 'git+file:///home/builder/repo' PKGBUILD
           chown -R builder: /home/builder
           su builder -c "makepkg --noconfirm"
 

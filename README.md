@@ -44,7 +44,7 @@ cd OsmoOffload/packaging/arch
 makepkg -si
 ```
 
-That builds the `osmooffload-git` package from the `dev` branch and installs the `osmooffload` command, an app menu entry and an icon. To start it on login, copy `/usr/share/applications/osmooffload.desktop` into `~/.config/autostart/`. Rebuild the package after a Python minor upgrade (for example 3.13 to 3.14); the launcher tells you when that is needed.
+That builds the `osmooffload-git` package from git and installs the `osmooffload` command, an app menu entry and an icon. To start it on login, copy `/usr/share/applications/osmooffload.desktop` into `~/.config/autostart/`. Rebuild the package after a Python minor upgrade (for example 3.13 to 3.14); the launcher tells you when that is needed.
 
 Linux support is new: the camera WiFi join needs NetworkManager, and on GNOME the tray icon needs the AppIndicator extension.
 

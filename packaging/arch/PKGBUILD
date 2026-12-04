@@ -1,6 +1,6 @@
 # Maintainer: superrob <https://github.com/superrob>
 #
-# Builds Osmo Offload from the dev branch into a private Python virtualenv in
+# Builds Osmo Offload from git into a private Python virtualenv in
 # /usr/lib/osmooffload. Qt comes from the system pyside6 package, bleak (and its
 # dbus-fast dependency) is installed into the venv from PyPI during build().
 #
@@ -33,8 +33,13 @@ provides=("$_pkgname")
 conflicts=("$_pkgname")
 options=('!debug')
 install=osmooffload.install
-source=("$_pkgname::git+https://github.com/superrob/OsmoOffload.git#branch=dev")
-sha256sums=('SKIP')
+# Until the packaging is merged, the code it needs (python -m osmooffload) is
+# only on this branch. Switch to #branch=dev after the merge.
+_branch=claude/project-thread-iphg1b
+source=("$_pkgname::git+https://github.com/superrob/OsmoOffload.git#branch=$_branch"
+        'osmooffload.sh')
+sha256sums=('SKIP'
+            'd6f98fb77bee2abbc9226de226171b63e18782cec5be8e3ee235a2f6258a903a')
 
 _venv=/usr/lib/$_pkgname
 
@@ -85,7 +90,7 @@ package() {
     # byte-compile with the final paths baked in
     python -m compileall -q -j0 -s "$pkgdir" -p / "$venv/lib"
 
-    install -Dm755 packaging/linux/osmooffload-launcher.sh "$pkgdir/usr/bin/$_pkgname"
+    install -Dm755 "$srcdir/osmooffload.sh" "$pkgdir/usr/bin/$_pkgname"
     install -Dm644 packaging/linux/osmooffload.desktop \
         "$pkgdir/usr/share/applications/$_pkgname.desktop"
     sed -i "s|^Exec=.*|Exec=$_pkgname|" "$pkgdir/usr/share/applications/$_pkgname.desktop"

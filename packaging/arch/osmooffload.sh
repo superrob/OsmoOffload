@@ -1,5 +1,5 @@
 #!/bin/sh
-# /usr/bin/osmooffload for distro packages (see packaging/arch/PKGBUILD).
+# /usr/bin/osmooffload for the Arch package (see PKGBUILD).
 # Runs the app from its private virtualenv in /usr/lib/osmooffload.
 venv=/usr/lib/osmooffload
 
