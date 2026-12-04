@@ -1,4 +1,3 @@
-    Aborting...
 pkgbase = osmooffload-git
 	pkgdesc = Wireless media offload from DJI Osmo cameras, no phone, cable or DJI account needed
 	pkgver = 1.2.0.r3.gfc5905b
