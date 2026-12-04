@@ -20,7 +20,7 @@ pkgbase = osmooffload-git
 	provides = osmooffload
 	conflicts = osmooffload
 	options = !debug
-	source = osmooffload::git+https://github.com/superrob/OsmoOffload.git#branch=claude/project-thread-iphg1b
+	source = osmooffload::git+https://github.com/superrob/OsmoOffload.git#branch=dev
 	source = osmooffload.sh
 	sha256sums = SKIP
 	sha256sums = d6f98fb77bee2abbc9226de226171b63e18782cec5be8e3ee235a2f6258a903a

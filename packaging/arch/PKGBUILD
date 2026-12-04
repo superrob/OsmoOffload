@@ -33,9 +33,7 @@ provides=("$_pkgname")
 conflicts=("$_pkgname")
 options=('!debug')
 install=osmooffload.install
-# Until the packaging is merged, the code it needs (python -m osmooffload) is
-# only on this branch. Switch to #branch=dev after the merge.
-_branch=claude/project-thread-iphg1b
+_branch=dev
 source=("$_pkgname::git+https://github.com/superrob/OsmoOffload.git#branch=$_branch"
         'osmooffload.sh')
 sha256sums=('SKIP'
