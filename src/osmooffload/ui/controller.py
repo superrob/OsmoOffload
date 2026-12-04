@@ -44,7 +44,9 @@ class CameraController(QObject):
     status_updated = Signal(dict)
     plan_ready = Signal(list)  # [(name, size, note)]
     thumb_ready = Signal(str, str)
-    file_progress = Signal(str, int, int, int, int, float)
+    # Byte counts go as Python objects: a Qt int is 32-bit, so a file over
+    # 2 GiB wrapped and the percentage went negative or past 100%.
+    file_progress = Signal(str, object, object, int, int, float)
     session_done = Signal(dict)
     approval_needed = Signal()
     error = Signal(str)

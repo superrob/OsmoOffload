@@ -223,7 +223,7 @@ class OsmoApp:
                           fdone: int, ftotal: int, rate: float) -> None:
         self.window.update_file_progress(name, done, total, "downloading")
         self.window.card.pill.set_state("transferring", f"transferring · {rate:.0f} MB/s")
-        pct = 100 * done / total if total else 0
+        pct = min(100.0, 100 * done / total) if total else 0
         self.window.status_line.setText(
             f"{name} — {pct:.0f}% · file {fdone + 1}/{ftotal} · {rate:.1f} MB/s"
         )
